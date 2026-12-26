@@ -1,4 +1,4 @@
-# Uruimporta · Pedidos entre sucursales
+# Pedidos entre sucursales
 
 Aplicación React y Vite para consultar mercadería y registrar pedidos entre sucursales.
 
