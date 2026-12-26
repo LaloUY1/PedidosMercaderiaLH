@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client"
 import {
   ArrowDownToLine, ArrowRight, Barcode, Boxes, Building2, Check, ChevronDown,
   ClipboardList, FileUp, Layers3, Package, PackageCheck, Search, Store, X,
-  Inbox, PackageOpen, Truck, CheckCircle2, Warehouse, LayoutDashboard, Users
+  Inbox, PackageOpen, Truck, CheckCircle2, Warehouse, LayoutDashboard, Users, LogOut, LockKeyhole, UserPlus
 } from "lucide-react"
 import { BRANCHES, SECTORS, ORDER_STATUSES } from "./model.js"
 import "./style.css"
@@ -26,6 +26,14 @@ async function request(action, payload) {
   } : { cache: "no-store" })
   const data = await response.json()
   if (!response.ok) throw new Error(data.error || "No se pudo completar la operación.")
+  return data
+}
+async function authRequest(action, payload) {
+  const response = await fetch("/api/auth", action ? {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...payload })
+  } : { cache: "no-store" })
+  const data = await response.json()
+  if (!response.ok) throw new Error(data.error || "No se pudo validar el acceso.")
   return data
 }
 function downloadTemplate() {
@@ -51,12 +59,18 @@ const menu = [
   { id: "inventario", label: "Inventario", icon: Boxes },
   { id: "admin", label: "Administración", icon: LayoutDashboard }
 ]
-const exampleDirectory = [
-  { name: "María Rodríguez", role: "Pedidos", branch: "Hocquart" },
-  { name: "Diego Pereira", role: "Recepcionista de depósito", branch: "Gral Flores" }
-]
-
 function App() {
+  const [user, setUser] = useState(null)
+  const [authLoading, setAuthLoading] = useState(true)
+  const [loginName, setLoginName] = useState("")
+  const [loginPassword, setLoginPassword] = useState("")
+  const [accounts, setAccounts] = useState([])
+  const [newUserName, setNewUserName] = useState("")
+  const [newUserPassword, setNewUserPassword] = useState("")
+  const [newUserBranch, setNewUserBranch] = useState(BRANCHES[0])
+  const [userNotice, setUserNotice] = useState("")
+  const [loginError, setLoginError] = useState("")
+  const [loginBusy, setLoginBusy] = useState(false)
   const [state, setState] = useState(null)
   const [page, setPage] = useState("consulta")
   const [destination, setDestination] = useState("Hocquart")
@@ -75,7 +89,12 @@ function App() {
   const input = useRef(null)
   const file = useRef(null)
   useEffect(() => {
-    request().then(setState).catch(() => setNotice("No se pudo cargar el inventario. Intentá recargar la página."))
+    authRequest().then(({ user: signedIn, accounts: available }) => {
+      setUser(signedIn)
+      setAccounts(available || [])
+      if (signedIn?.branch) setDestination(signedIn.branch)
+      if (signedIn) request().then(setState).catch(() => setNotice("No se pudo cargar el inventario. Intentá recargar la página."))
+    }).catch(error => setLoginError(error.message)).finally(() => setAuthLoading(false))
   }, [])
   useEffect(() => {
     if (!notice) return
@@ -83,11 +102,30 @@ function App() {
     return () => clearTimeout(timer)
   }, [notice])
   useEffect(() => { if (page === "consulta") input.current?.focus() }, [page])
+  async function signIn(event) {
+    event.preventDefault(); setLoginBusy(true); setLoginError("")
+    try {
+      const result = await authRequest("login", { username: loginName, password: loginPassword })
+      setUser(result.user); setDestination(result.user.branch || BRANCHES[0]); setLoginPassword(""); setState(await request())
+    } catch (error) { setLoginError(error.message) } finally { setLoginBusy(false) }
+  }
+  async function signOut() {
+    try { await authRequest("logout", {}) } finally { setUser(null); setState(null); setPage("consulta") }
+  }
+  async function addUser(event) {
+    event.preventDefault(); setUserNotice(""); setLoginBusy(true)
+    try {
+      const result = await authRequest("create-user", { name: newUserName, password: newUserPassword, branch: newUserBranch })
+      setAccounts(result.accounts || accounts); setNewUserName(""); setNewUserPassword(""); setNewUserBranch(BRANCHES[0])
+      setUserNotice(`Usuario creado para ${result.user.name}.`)
+    } catch (error) { setUserNotice(error.message) } finally { setLoginBusy(false) }
+  }
   const product = useMemo(() => state?.products.find(p => normalize(p.code) === normalize(code)), [state, code])
   const alternatives = BRANCHES.filter(b => b !== destination)
   const total = product ? alternatives.reduce((sum, b) => sum + Math.max(0, product.stock[b] ?? 0), 0) : 0
   const validQuantity = !!product && !!source && SECTORS.includes(sector) && Number.isSafeInteger(product.stock[source]) && Number.isSafeInteger(quantity) && quantity > 0 && quantity <= product.stock[source]
-  const activeMenu = menu.find(m => m.id === page)
+  const visibleMenu = user?.role === "admin" ? menu : menu.filter(item => item.id !== "admin")
+  const activeMenu = visibleMenu.find(m => m.id === page) || visibleMenu[0]
   function changeCode(value) { setCode(value); setSource(""); setQuantity(1) }
   function changeDestination(value) { setDestination(value); setSource(""); setQuantity(1) }
   async function createOrder() {
@@ -129,20 +167,31 @@ function App() {
     try { setState(await request()) }
     catch (e) { setNotice(e.message) } finally { setBusy(false) }
   }
+  if (authLoading) return <div className="login-page"><div className="login-card"><div className="brand-mark"><Layers3 size={25} /></div><p className="loading">Verificando acceso…</p></div></div>
+  if (!user) return <div className="login-page"><form className="login-card" onSubmit={signIn}>
+    <div className="login-brand"><div className="brand-mark"><Layers3 size={25} strokeWidth={2.4} /></div><div><strong>Uruimporta</strong><span>Gestión interna</span></div></div>
+    <div className="login-heading"><div className="login-lock"><LockKeyhole size={20} /></div><h1>Iniciar sesión</h1><p>Elegí tu nombre e ingresá tu contraseña para continuar.</p></div>
+    <label htmlFor="login-user">Tu nombre</label><select id="login-user" value={loginName} onChange={event => setLoginName(event.target.value)} required autoFocus>
+      <option value="">Seleccioná tu nombre</option>{accounts.map(account => <option key={account.username} value={account.username}>{account.name}</option>)}
+    </select>
+    <label htmlFor="login-password">Contraseña</label><input id="login-password" type="password" autoComplete="current-password" value={loginPassword} onChange={event => setLoginPassword(event.target.value)} required />
+    {loginError && <p className="login-error" role="alert">{loginError}</p>}
+    <button className="primary login-submit" disabled={loginBusy}>{loginBusy ? "Ingresando…" : "Ingresar"}<ArrowRight size={17} /></button>
+  </form></div>
   return <div className="shell">
     <aside className="sidebar">
       <div className="brand"><div className="brand-mark"><Layers3 size={25} strokeWidth={2.4} /></div>
         <div><strong>Uruimporta</strong><span>Gestión interna</span></div></div>
       <div className="side-label">ESPACIO DE TRABAJO</div>
       <nav aria-label="Navegación principal">
-        {menu.map(({ id, label, icon: Icon }) => <button key={id} className={page === id ? "nav-link selected" : "nav-link"}
+        {visibleMenu.map(({ id, label, icon: Icon }) => <button key={id} className={page === id ? "nav-link selected" : "nav-link"}
           onClick={() => { setPage(id); setFilter("") }}><Icon size={19} /><span>{label}</span></button>)}
       </nav>
       <div className="side-footer"><div className="footer-icon"><Building2 size={19} /></div><div><b>Uruimporta</b><span>Logística entre sucursales</span></div></div>
     </aside>
     <div className="workspace">
       <header className="topbar"><div className="crumb"><Building2 size={17} /><span>Operaciones</span><span className="slash">/</span><b>{activeMenu.label}</b></div>
-        {state?.demo && <span className="demo-badge"><span />Datos de ejemplo</span>}</header>
+        <div className="topbar-user"><span>{user.name}</span><button className="secondary logout-button" onClick={signOut}><LogOut size={15} />Salir</button>{state?.demo && <span className="demo-badge"><span />Datos de ejemplo</span>}</div></header>
       <main>
         {page === "consulta" && <>
           <div className="page-heading"><div className="eyebrow"><span />PEDIDOS ENTRE SUCURSALES</div>
@@ -166,8 +215,8 @@ function App() {
           <section className="stock-section">
             <div className="stock-heading"><div><div className="eyebrow small"><span />DISPONIBILIDAD</div><h2>Stock por sucursal</h2>
               <p>Seleccioná la sucursal a la que querés pedirle mercadería.</p></div>
-              <div className="destination"><label htmlFor="destination">Sucursal solicitante</label><div className="select-wrap"><Store size={16} />
-                <select id="destination" value={destination} onChange={e => changeDestination(e.target.value)}>{BRANCHES.map(b => <option key={b}>{b}</option>)}</select><ChevronDown size={15} /></div></div>
+              <div className="destination"><label htmlFor="destination">Tu sucursal</label><div className="select-wrap"><Store size={16} />
+                <select id="destination" value={user.branch || destination} disabled>{BRANCHES.map(b => <option key={b}>{b}</option>)}</select><ChevronDown size={15} /></div></div>
             </div>
             <div className="stock-grid">{alternatives.map((branch, index) => <button key={branch}
               className={source === branch ? "stock-card chosen" : "stock-card"} disabled={!product || !Number.isSafeInteger(product.stock[branch]) || product.stock[branch] < 1}
@@ -198,7 +247,7 @@ function App() {
             const expanded = expandedOrder === order.id
             return <article className="tracking-order" key={order.id}>
               <div className="list-row"><div className="product-icon"><PackageCheck size={21} /></div><div className="row-content"><b>{order.id} · {order.description}</b>
-                <p>{order.source} → {order.destination} · {order.quantity} unidades</p><p>Sector de entrega: {order.sector || "Sin especificar"}</p>
+                <p>{order.source} → {order.destination} · {order.quantity} unidades</p><p>Solicitado por: <b>{order.createdBy || "Sin registro"}</b> · Sector: {order.sector || "Sin especificar"}</p>
                 <p><b>Recibido por:</b> {order.receivedBy || "Pendiente de confirmar"}</p><small>{formatDate.format(new Date(order.createdAt))} · Código {order.code}</small></div>
                 <span className={`status-badge status-${ORDER_STATUSES.indexOf(status)}`}><StatusIcon size={16} />{status}</span></div>
               <div className="tracking-actions"><button className="secondary" aria-expanded={expanded} onClick={() => setExpandedOrder(expanded ? "" : order.id)}>
@@ -243,6 +292,7 @@ function App() {
                   <div className="list-row"><div className="product-icon"><PackageOpen size={21} /></div>
                     <div className="row-content"><b>{order.id} · {order.description}</b>
                       <p>Destino: {order.destination} · Sector: {order.sector || "Sin especificar"}</p>
+                      <p>Solicitado por: <b>{order.createdBy || "Sin registro"}</b></p>
                       <p><b>Recibido por:</b> {order.receivedBy || "Pendiente de confirmar"}</p>
                       {order.receivedAt && <small>Recepción confirmada {formatDate.format(new Date(order.receivedAt))}</small>}
                       <small>Código {order.code} · {order.quantity} unidades · {formatDate.format(new Date(order.createdAt))}</small></div>
@@ -272,28 +322,25 @@ function App() {
               <div className="table-more"><button className="secondary" onClick={() => setLimit(n => n + 100)}>Mostrar más</button></div>}
           </section>
         </>}
-        {page === "admin" && <>
+        {page === "admin" && user.role === "admin" && <>
           <div className="page-heading"><div className="eyebrow"><span />GESTIÓN INTERNA</div>
-            <h1>Administración</h1><p>Resumen operativo y directorio de personal.</p></div>
-          <div className="admin-stats">
-            {ORDER_STATUSES.map(status => {
-              const Icon = STATUS_ICONS[status]
-              const count = (state?.orders || []).filter(o => (o.status || ORDER_STATUSES[0]) === status).length
-              return <section className="admin-stat" key={status}><span className="product-icon"><Icon size={21} /></span>
-                <div><small>{status}</small><strong>{count}</strong></div></section>
-            })}
-          </div>
+            <h1>Usuarios</h1><p>Creá el acceso personal de cada funcionario. Su nombre aparecerá en el login y en sus pedidos.</p></div>
+          <section className="search-panel user-create-panel">
+            <div className="section-heading"><div className="step"><UserPlus size={19} /></div><div><h2>Crear usuario</h2><p>El funcionario elegirá este nombre al iniciar sesión.</p></div></div>
+            <form className="user-create-form" onSubmit={addUser}>
+              <div><label htmlFor="new-user-name">Nombre del funcionario</label><input id="new-user-name" value={newUserName} maxLength={100} onChange={event => setNewUserName(event.target.value)} placeholder="Nombre y apellido" required /></div>
+              <div><label htmlFor="new-user-password">Contraseña inicial</label><input id="new-user-password" type="password" value={newUserPassword} minLength={8} onChange={event => setNewUserPassword(event.target.value)} placeholder="Mínimo 8 caracteres" required /></div>
+              <div><label htmlFor="new-user-branch">Sucursal</label><select id="new-user-branch" value={newUserBranch} onChange={event => setNewUserBranch(event.target.value)}>{BRANCHES.map(branch => <option key={branch} value={branch}>{branch}</option>)}</select></div>
+              <button className="primary" disabled={loginBusy}>Crear usuario <ArrowRight size={16} /></button>
+            </form>
+            {userNotice && <p className={userNotice.startsWith("Usuario creado") ? "user-success" : "login-error"} role="status">{userNotice}</p>}
+          </section>
           <section className="list-panel admin-directory">
             <div className="table-tools"><div className="section-heading"><div className="step"><Users size={19} /></div>
-              <div><h2>Directorio de personal</h2><p>Vista de ejemplo de nombres, roles y sucursales.</p></div></div>
-              <span className="demo-badge">Ejemplo visual</span></div>
-            <div className="table-scroll"><table><thead><tr><th>Nombre</th><th>Rol</th><th>Sucursal</th></tr></thead>
-              <tbody>{exampleDirectory.map(person => <tr key={person.name}><td><b>{person.name}</b></td>
-                <td><span className="found">{person.role}</span></td><td>{person.branch}</td></tr>)}</tbody></table></div>
-          </section>
-          <section className="search-panel admin-roles"><h2>Roles previstos</h2>
-            <div className="role-description"><ClipboardList size={20} /><div><b>Pedidos</b><p>Registra pedidos y consulta su seguimiento.</p></div></div>
-            <div className="role-description"><Warehouse size={20} /><div><b>Recepcionista de depósito</b><p>Confirma la recepción y gestiona la preparación y el despacho.</p></div></div>
+              <div><h2>Usuarios habilitados</h2><p>{accounts.length} cuentas con acceso.</p></div></div></div>
+            <div className="table-scroll"><table><thead><tr><th>Nombre</th><th>Sucursal</th><th>Acceso</th></tr></thead>
+              <tbody>{accounts.map(account => <tr key={account.username}><td><b>{account.name}</b></td><td>{account.branch}</td>
+                <td><span className="found">{account.role === "admin" ? "Administración" : "Funcionario"}</span></td></tr>)}</tbody></table></div>
           </section>
         </>}
         {!state && <p className="loading">Cargando inventario…</p>}

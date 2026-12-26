@@ -11,7 +11,7 @@ Aplicación React y Vite para consultar mercadería y registrar pedidos entre su
 4. Consultá los registros en **Pedidos**. Abrí **Ver seguimiento** para ver el avance. Usá **Actualizar pedidos** para consultar los cambios de otras sucursales.
 5. En **Depósito**, elegí la sucursal que despacha y avanzá los pedidos por los estados Recibido, En preparación, En viaje y Entregado.
 
-La pantalla de Depósito organiza el trabajo. La aplicación todavía no restringe los cambios de estado por identidad de usuario.
+Cada funcionario entra con su propio usuario y contraseña. El nombre configurado en su cuenta queda guardado en cada pedido como **Solicitado por**. Las cuentas se configuran en `LOGIN_USERS` como se indica más abajo.
 
 El código **10021** sirve para probar la aplicación con datos de ejemplo.
 
@@ -42,6 +42,17 @@ npm run dev
 ```
 
 Abrí la dirección que muestra Vite. Los datos locales se guardan en `.data/pedidos.json`. También podés ejecutar `npm test` y `npm run build`.
+
+### Cuentas de acceso
+
+Copiá `.env.example` a `.env` y configurá `LOGIN_USERS` con al menos una cuenta administradora y su sucursal. Después, desde **Administración**, creá las cuentas de los funcionarios, asignándoles una sucursal; cada uno elegirá su nombre en el login y usará su contraseña individual. Los pedidos quedan asociados a la sucursal asignada.
+
+```env
+LOGIN_USERS=[{"username":"admin","password":"clave-de-administracion","name":"Administrador","role":"admin","branch":"Hocquart"}]
+AUTH_SECRET=una-clave-larga-aleatoria
+```
+
+En desarrollo local, si no configurás esas variables, queda habilitada la cuenta de prueba `admin` / `admin123`. En Vercel configurá `LOGIN_USERS` y `AUTH_SECRET` en las variables de entorno; allí no hay cuentas de prueba. Las cuentas nuevas se guardan en `.data/usuarios.json` localmente o en PostgreSQL al desplegar. Las contraseñas se guardan cifradas con hash. La sesión vence a las 12 horas.
 
 ## Git y Vercel
 

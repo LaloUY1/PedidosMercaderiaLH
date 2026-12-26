@@ -1,9 +1,12 @@
 import pg from "pg"
 import { sampleState, updateState } from "../src/model.js"
+import { requireUser } from "../server/auth.js"
 
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store")
   if (!["GET", "POST"].includes(req.method)) return res.status(405).json({ error: "Método no permitido." })
+  const user = await requireUser(req, res)
+  if (!user) return res.status(401).json({ error: "Iniciá sesión para continuar." })
   if (!process.env.DATABASE_URL) return res.status(503).json({ error: "Falta configurar la base compartida." })
   const client = new pg.Client({ connectionString: process.env.DATABASE_URL })
   try {
@@ -15,6 +18,10 @@ export default async function handler(req, res) {
       if (req.method === "GET") return res.status(200).json(row.data)
       let state
       try {
+        if (req.body?.action === "order") {
+          req.body.payload.createdBy = user.name
+          req.body.payload.destination = user.branch
+        }
         state = updateState(row.data, req.body?.action, req.body?.payload)
       } catch (error) {
         return res.status(400).json({ error: error.message })

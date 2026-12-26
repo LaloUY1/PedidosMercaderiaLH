@@ -83,7 +83,7 @@ export function updateState(state, action, payload = {}) {
     return state
   }
   if (action === "order") {
-    const { code, source, destination, quantity, sector } = payload
+    const { code, source, destination, quantity, sector, createdBy } = payload
     if (!SECTORS.includes(sector)) throw new Error("Seleccioná el sector al que se enviará la mercadería.")
     if (!BRANCHES.includes(source) || !BRANCHES.includes(destination) || source === destination)
       throw new Error("Elegí dos sucursales distintas.")
@@ -94,6 +94,7 @@ export function updateState(state, action, payload = {}) {
     state.orders.unshift({
       id: `PED-${String(state.counter).padStart(6, "0")}`,
       code, description: product.description, source, destination, quantity, sector,
+      ...(typeof createdBy === "string" && createdBy.trim() ? { createdBy: createdBy.trim().slice(0, 100) } : {}),
       status: ORDER_STATUSES[0],
       statusHistory: [{ status: ORDER_STATUSES[0], at: new Date().toISOString() }],
       createdAt: new Date().toISOString()
